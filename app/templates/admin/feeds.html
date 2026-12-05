@@ -994,6 +994,37 @@
         </div>
       </div>
 
+      {% set slot_cfg = (feed.filters or {}).get('event_slots') or {} %}
+      {% if slot_cfg.get('enabled') %}
+      <details class="native-endpoints" open>
+        <summary>Packed event channels</summary>
+        <div class="feed-urls" style="margin-top:0.5rem">
+          {{ url_chip('Packed M3U', base_url ~ '/feeds/' ~ feed.slug ~ '/packed/m3u') }}
+          {{ url_chip('Packed EPG', base_url ~ '/feeds/' ~ feed.slug ~ '/packed/epg.xml') }}
+        </div>
+        <div style="margin-top:0.6rem">
+          <button class="btn btn-dvr" onclick='pushSlotsToDvr({{ feed.id }}, "", this)'>📺 Add packed channels to Channels DVR</button>
+        </div>
+        <p class="help" style="margin-top:0.5rem">This feed's events in a few channels per {{ slot_cfg.get('group_by', 'league') }} instead of one channel each; each channel plays whatever event is scheduled on it when it's tuned.</p>
+        {% set slot_bridges = [] %}
+        {% if fc_player_ah4c_configured %}{% set _ = slot_bridges.append(('ah4c', 'ah4c')) %}{% endif %}
+        {% if fc_player_enabled %}{% set _ = slot_bridges.append(('fc-player', 'Single-port')) %}{% endif %}
+        {% if capture_enabled %}{% set _ = slot_bridges.append(('capture', 'Built-in')) %}{% endif %}
+        {% if prismcast_enabled %}{% set _ = slot_bridges.append(('prismcast', 'PrismCast')) %}{% endif %}
+        {% if slot_bridges %}
+        <p class="help" style="margin-top:0.8rem">DRM events get their own packed channels, tuned through a bridge and numbered in the same {{ slot_cfg.get('group_by', 'league') }} blocks. Add these <em>as well as</em> the channels above, through the bridge you use; they share the packed EPG.</p>
+        {% for key, label in slot_bridges %}
+        <div class="feed-urls" style="margin-top:0.4rem">
+          {{ url_chip(label ~ ' DRM packed M3U', base_url ~ '/feeds/' ~ feed.slug ~ '/packed/' ~ key ~ '/m3u') }}
+        </div>
+        <div style="margin-top:0.4rem">
+          <button class="btn btn-dvr" onclick='pushSlotsToDvr({{ feed.id }}, "{{ key }}", this)'>📺 Add {{ label }} DRM packed channels to Channels DVR</button>
+        </div>
+        {% endfor %}
+        {% endif %}
+      </details>
+      {% endif %}
+
       {% if ui.show_native and native_output_enabled %}
       <details class="native-endpoints">
         <summary>Native (scraped-only) endpoints — advanced</summary>
@@ -1162,6 +1193,42 @@
         </div>
         <div class="help" id="sports-help">Set Include to a choice with events to pick sports; checking a sport while it's events and 24/7 channels switches it to events only. The numbers are events listed right now; a sport at 0 still picks up games once they're scheduled.</div>
         <div class="help sports-mix-note" id="sports-mix-note" hidden>Include is set to events and 24/7 channels, so this feed also takes every 24/7 channel the filters above allow, not just these sports' games.</div>
+      </div>
+      <div class="field" id="slots-field">
+        <label class="check-item" style="display:inline-flex"><input type="checkbox" id="f-slots" onchange="syncSportsField()"> Pack events into shared channels</label>
+        <div class="help">Also make playlists that schedule this feed's events into a few channels per <span class="slots-unit">league</span>, each named after it (<span class="slots-example">"NHL"</span>), instead of one channel per event. A new channel is added only when every one is busy. Each <span class="slots-unit">league</span> gets its own block of channel numbers, sorted, with room between blocks to grow. Add them to Channels DVR from the feed's card; set Include to No events to keep the single-event channels out of this feed's own playlists.</div>
+        <div id="slots-options" style="display:none;gap:1rem;flex-wrap:wrap;margin-top:0.5rem">
+          <label>Group by
+            <select id="f-slots-group" onchange="_slotsOrder = []; syncSlotsWording()">
+              <option value="league">League</option>
+              <option value="sport">Sport</option>
+              <option value="source">Source</option>
+            </select>
+          </label>
+          <label title="A channel stays on an event this long after its scheduled end, in case it runs long, before the next event can be scheduled on it">Overtime (minutes)
+            <input type="number" id="f-slots-buffer" min="0" max="1440" placeholder="90" style="width:6em">
+          </label>
+          <label title="A packed channel with no events left is listed this many more days, so the lineup doesn't change every quiet afternoon">Keep empty channels (days)
+            <input type="number" id="f-slots-retire" min="0" max="60" placeholder="3" style="width:5em">
+          </label>
+          <label title="The first channel number of the first group's block">Start at channel
+            <input type="number" id="f-slots-chnum" min="1" max="999000" placeholder="5000" style="width:7em">
+          </label>
+          <label title="Channel numbers each block holds, standard and DRM channels together; one that fills its block takes another">Numbers per <span class="slots-unit">league</span>
+            <input type="number" id="f-slots-block" min="5" max="1000" placeholder="100" style="width:6em">
+          </label>
+          <details style="flex-basis:100%">
+            <summary>Advanced: <span class="slots-unit">league</span> order</summary>
+            <div style="margin-top:0.4rem">
+              <div class="src-order-list" id="slots-order-list"></div>
+              <select id="slots-order-add" onchange="addSlotsOrder(this)">
+                <option value="">+ Add a league to put first…</option>
+              </select>
+              <div class="help">Listed <span class="slots-unit-plural">leagues</span> get the first blocks, in this order; the rest follow alphabetically.</div>
+            </div>
+          </details>
+          <div class="help" style="flex-basis:100%">Changing the grouping, start, numbers per <span class="slots-unit">league</span> or order renumbers every packed channel, which can move recordings Channels DVR has already scheduled on them.</div>
+        </div>
       </div>
     </fieldset>
 
@@ -1575,6 +1642,15 @@ async function openModal(feed = null) {
   // New feeds start without events; an existing feed keeps what it saved.
   document.getElementById('f-event').value = feed ? (feed.filters.event || '') : '0';
   document.getElementById('f-chtype').value = feed ? (feed.filters.channel_type || '') : '';
+  const slotCfg = (feed && feed.filters.event_slots) || {};
+  document.getElementById('f-slots').checked = !!slotCfg.enabled;
+  document.getElementById('f-slots-group').value = slotCfg.group_by || 'league';
+  document.getElementById('f-slots-buffer').value = slotCfg.buffer_minutes ?? 90;
+  document.getElementById('f-slots-retire').value = slotCfg.retire_days ?? 3;
+  document.getElementById('f-slots-chnum').value = slotCfg.chnum_start ?? 5000;
+  document.getElementById('f-slots-block').value = slotCfg.block_size ?? 100;
+  _slotsOrder = slotCfg.order === 'custom' ? [...(slotCfg.custom_order || [])] : [];
+  syncSlotsWording();
   document.getElementById('modal-status').textContent = '';
   document.getElementById('ch-search').value  = '';
   setChView('all');
@@ -1973,7 +2049,9 @@ document.getElementById('f-gracenote').addEventListener('change', () => {
 // Sports narrow events, so they mean nothing when the feed has none.
 function syncSportsField() {
   const mode = document.getElementById('f-event').value;
-  const off = mode === '0';
+  const slotsOn = document.getElementById('f-slots').checked;
+  const off = mode === '0' && !slotsOn;
+  document.getElementById('slots-options').style.display = slotsOn ? 'flex' : 'none';
   document.getElementById('sports-field').classList.toggle('off', off);
   document.querySelectorAll('.sport-cb').forEach(cb => { cb.disabled = off; });
   // A sport plus "Events and 24/7 channels" is a deliberate mix; say so,
@@ -2089,6 +2167,19 @@ function buildFilters() {
   if (_pinnedChannelIds.size > 0) f.pinned_channel_ids = [..._pinnedChannelIds];
   const event = document.getElementById('f-event').value;
   if (event) f.event = event;
+  if (document.getElementById('f-slots').checked) {
+    const num = (id, dflt) => { const v = parseInt(document.getElementById(id).value, 10); return Number.isNaN(v) ? dflt : v; };
+    f.event_slots = {
+      enabled: true,
+      group_by: document.getElementById('f-slots-group').value,
+      buffer_minutes: num('f-slots-buffer', 90),
+      retire_days: num('f-slots-retire', 3),
+      chnum_start: num('f-slots-chnum', 5000),
+      block_size: num('f-slots-block', 100),
+      order: _slotsOrder.length ? 'custom' : 'alphabetical',
+      custom_order: [..._slotsOrder],
+    };
+  }
   const chType = document.getElementById('f-chtype').value;
   if (chType) f.channel_type = chType;
   const max = parseInt(document.getElementById('f-max').value);
@@ -2251,6 +2342,113 @@ async function pushToDvr(id, name, count, standardCount, btn, force = false) {
 }
 
 // ── Push native (scraped-only) output to Channels DVR ──────────────────────
+// Event channel packing: name the grouping the editor's help talks about,
+// and offer that grouping's names in the order picker.
+function syncSlotsWording() {
+  const by = document.getElementById('f-slots-group').value;
+  const example = {league: '"NHL"', sport: '"Hockey"', source: '"ESPN+"'}[by] || '"NHL"';
+  document.querySelectorAll('.slots-unit').forEach(el => { el.textContent = by; });
+  document.querySelectorAll('.slots-unit-plural').forEach(el => { el.textContent = by + 's'; });
+  document.querySelectorAll('.slots-example').forEach(el => { el.textContent = example; });
+  document.querySelector('#slots-order-add option[value=""]').textContent = `+ Add a ${by} to put first…`;
+  loadSlotsGroups(by);
+}
+
+let _slotsOrder = [];
+async function loadSlotsGroups(by) {
+  const sel = document.getElementById('slots-order-add');
+  try {
+    const r = await fetch(`/api/packed-groups?group_by=${encodeURIComponent(by)}`);
+    const data = await r.json();
+    if (document.getElementById('f-slots-group').value !== by) return;  // changed meanwhile
+    [...sel.options].forEach(o => { if (o.value) o.remove(); });
+    for (const name of data.groups || []) sel.add(new Option(name, name));
+  } catch (e) { /* the list stays as it was */ }
+  renderSlotsOrder();
+}
+function renderSlotsOrder() {
+  const list = document.getElementById('slots-order-list');
+  list.replaceChildren();
+  _slotsOrder.forEach((name, i) => {
+    const row = document.createElement('div');
+    row.className = 'src-order-item';
+    const pos = document.createElement('span');
+    pos.className = 'src-order-pos';
+    pos.textContent = `${i + 1}.`;
+    const label = document.createElement('span');
+    label.className = 'src-order-name';
+    label.textContent = name;
+    row.append(pos, label);
+    for (const [txt, title, fn, off] of [
+      ['↑', 'Move up', () => moveSlotsOrder(i, -1), i === 0],
+      ['↓', 'Move down', () => moveSlotsOrder(i, 1), i === _slotsOrder.length - 1],
+      ['✕', 'Remove', () => { _slotsOrder.splice(i, 1); renderSlotsOrder(); }, false],
+    ]) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = txt; b.title = title; b.disabled = off;
+      b.onclick = fn;
+      row.appendChild(b);
+    }
+    list.appendChild(row);
+  });
+  document.querySelectorAll('#slots-order-add option').forEach(o => {
+    if (o.value) o.hidden = _slotsOrder.includes(o.value);
+  });
+}
+function moveSlotsOrder(i, delta) {
+  const j = i + delta;
+  if (j < 0 || j >= _slotsOrder.length) return;
+  [_slotsOrder[i], _slotsOrder[j]] = [_slotsOrder[j], _slotsOrder[i]];
+  renderSlotsOrder();
+}
+function addSlotsOrder(sel) {
+  if (sel.value && !_slotsOrder.includes(sel.value)) _slotsOrder.push(sel.value);
+  sel.value = '';
+  renderSlotsOrder();
+}
+
+// Event channel packing: the standard packed channels (bridge ''), or the DRM ones through a bridge.
+async function pushSlotsToDvr(id, bridge, btn) {
+  const orig = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '⏳ Adding…';
+  try {
+    const r = await fetch(`/api/feeds/${id}/push-packed-to-dvr`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({bridge: bridge || null}),
+    });
+    const data = await r.json();
+    if (!r.ok) {
+      if (r.status === 400 && data.error?.includes('not configured')) {
+        alert('Channels DVR URL is not configured.\n\nGo to Settings and enter your Channels DVR server URL (e.g. http://192.168.1.x:8089).');
+      } else if (r.status === 504 || (r.status === 502 && /could not connect|timed out/i.test(data.error || ''))) {
+        alert('Could not reach Channels DVR.\n\nGo to Settings → Channels DVR and use the Test Connection button to verify your server URL is correct and reachable.');
+      } else if (r.status === 502 && data.error) {
+        alert('Channels DVR rejected the request:\n\n' + data.error);
+      } else {
+        alert('Failed: ' + (data.error || `HTTP ${r.status}`));
+      }
+      btn.disabled = false;
+      btn.textContent = orig;
+      return;
+    }
+    btn.textContent = '✓ Added!';
+    btn.style.background = 'var(--success-bg-2)';
+    btn.style.color = 'var(--success-soft)';
+    setTimeout(() => {
+      btn.textContent = orig;
+      btn.style.background = '';
+      btn.style.color = '';
+      btn.disabled = false;
+    }, 3000);
+  } catch(e) {
+    alert('Error: ' + e.message);
+    btn.disabled = false;
+    btn.textContent = orig;
+  }
+}
+
 async function pushNativeToDvr(id, name, count, btn, force = false) {
   if (count > 750 && !force) {
     const ok = confirm(
