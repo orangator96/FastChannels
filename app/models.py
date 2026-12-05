@@ -127,6 +127,60 @@ class SourceCache(db.Model):
         return f'<SourceCache source_id={self.source_id} key={self.cache_key}>'
 
 
+class EventSlotAssignment(db.Model):
+    """Where an event sits in a feed's event slots (app/event_slots.py).
+
+    One row per (feed, event channel). Rows outlive their event for the
+    feed's retire window so the slot count doesn't drop the moment a busy
+    day ends. No foreign keys: event channels are deleted after they end,
+    and the row is still wanted then.
+    """
+    __tablename__ = 'event_slots'
+
+    feed_id    = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    channel_id = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    lane       = db.Column(db.String(16), nullable=False, default='standard')  # 'standard' | 'drm' (bridge-only events)
+    group_key  = db.Column(db.String(128), nullable=False)
+    slot       = db.Column(db.Integer, nullable=False)
+    start_time = db.Column(db.DateTime, nullable=False)   # naive UTC, like programs
+    end_time   = db.Column(db.DateTime, nullable=False)
+
+    def __repr__(self):
+        return f'<EventSlotAssignment feed={self.feed_id} ch={self.channel_id} {self.group_key} {self.slot}>'
+
+
+class EventSlotGroup(db.Model):
+    """A slot group's block of channel numbers in a feed (app/event_slots.py):
+    position 0 is the block at the feed's slot start. A group that outgrew one
+    block has more than one row."""
+    __tablename__ = 'event_slot_groups'
+
+    feed_id   = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    group_key = db.Column(db.String(128), primary_key=True)
+    position  = db.Column(db.Integer, primary_key=True, autoincrement=False)
+
+
+class EventSlotSeenGroup(db.Model):
+    """Every group event channel packing has seen, per grouping, so the
+    order picker can offer it and a fresh number layout keeps a block for it
+    while it has nothing scheduled (between seasons, say)."""
+    __tablename__ = 'event_slot_seen_groups'
+
+    group_by  = db.Column(db.String(16), primary_key=True)
+    group_key = db.Column(db.String(128), primary_key=True)
+    last_seen = db.Column(db.DateTime, nullable=False)
+
+
+class EventSlotNumber(db.Model):
+    """The channel number a slot keeps while it is listed."""
+    __tablename__ = 'event_slot_numbers'
+
+    feed_id   = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    slot_key  = db.Column(db.String(160), primary_key=True)
+    group_key = db.Column(db.String(128), nullable=False)
+    chno      = db.Column(db.Integer, nullable=False)
+
+
 class BridgeDevice(db.Model):
     """A Fire TV / Android TV device FastChannels Player runs on, remembered so the
     Bridge page can list every stick — not just the one HDMI Capture address or the

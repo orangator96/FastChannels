@@ -409,6 +409,46 @@ def ensure_runtime_schema(*, fresh_install: bool | None = None) -> None:
             ))
             tables.add("source_cache")
 
+        # event_slots: event-to-slot placements for feeds with event slots on
+        # (app/event_slots.py). create_all() only runs on a fresh install.
+        conn.execute(text(
+            "CREATE TABLE IF NOT EXISTS event_slots ("
+            " feed_id INTEGER NOT NULL,"
+            " channel_id INTEGER NOT NULL,"
+            " lane VARCHAR(16) NOT NULL DEFAULT 'standard',"
+            " group_key VARCHAR(128) NOT NULL,"
+            " slot INTEGER NOT NULL,"
+            " start_time DATETIME NOT NULL,"
+            " end_time DATETIME NOT NULL,"
+            " PRIMARY KEY (feed_id, channel_id)"
+            ")"
+        ))
+        conn.execute(text(
+            "CREATE TABLE IF NOT EXISTS event_slot_groups ("
+            " feed_id INTEGER NOT NULL,"
+            " group_key VARCHAR(128) NOT NULL,"
+            " position INTEGER NOT NULL,"
+            " PRIMARY KEY (feed_id, group_key, position)"
+            ")"
+        ))
+        conn.execute(text(
+            "CREATE TABLE IF NOT EXISTS event_slot_seen_groups ("
+            " group_by VARCHAR(16) NOT NULL,"
+            " group_key VARCHAR(128) NOT NULL,"
+            " last_seen DATETIME NOT NULL,"
+            " PRIMARY KEY (group_by, group_key)"
+            ")"
+        ))
+        conn.execute(text(
+            "CREATE TABLE IF NOT EXISTS event_slot_numbers ("
+            " feed_id INTEGER NOT NULL,"
+            " slot_key VARCHAR(160) NOT NULL,"
+            " group_key VARCHAR(128) NOT NULL,"
+            " chno INTEGER NOT NULL,"
+            " PRIMARY KEY (feed_id, slot_key)"
+            ")"
+        ))
+
 
         # tve_accounts: global TV Everywhere credential store. Sources consume
         # these accounts at resolve time, but credentials are configured once

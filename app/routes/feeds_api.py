@@ -5,9 +5,10 @@ Mounted at /api/feeds by app/__init__.py.
 import re
 from flask import Blueprint, jsonify, request
 from sqlalchemy.exc import OperationalError
+from .. import event_slots
 from ..extensions import db
 from ..generators.m3u import get_global_chnum_overlaps, _selected_channel_stubs, feed_to_query_filters
-from ..models import AppSettings, Channel, Feed, Source
+from ..models import AppSettings, Channel, EventSlotAssignment, EventSlotGroup, EventSlotNumber, Feed, Source
 from ..folded_sources import output_source_display
 from ..url import public_base_url
 from ..xml_cache import delete_xml_artifact, invalidate_xml_cache
@@ -411,7 +412,13 @@ def update_feed(feed_id):
         if 'description' in data:
             feed.description = data['description']
         if 'filters' in data:
+            old_slots = event_slots.settings_from_filters(feed.filters)
             feed.filters = _clean_filters(data['filters'])
+            new_slots = event_slots.settings_from_filters(feed.filters)
+            # Slot channel numbers are laid out by these; lay them out afresh.
+            if any(old_slots[k] != new_slots[k] for k in event_slots.NUMBERING_KEYS):
+                from ..generators.event_slots import clear_numbering
+                clear_numbering(feed.id)
         if 'is_enabled' in data:
             feed.is_enabled = bool(data['is_enabled'])
 
@@ -719,6 +726,9 @@ def delete_feed(feed_id):
     slug = feed.slug
     from ..chnum import clear_rows
     clear_rows(feed.id)
+    EventSlotAssignment.query.filter_by(feed_id=feed.id).delete()
+    EventSlotGroup.query.filter_by(feed_id=feed.id).delete()
+    EventSlotNumber.query.filter_by(feed_id=feed.id).delete()
     db.session.delete(feed)
     err = _safe_commit()
     if err:
@@ -848,6 +858,9 @@ def _clean_filters(raw: dict) -> dict:
         out['event'] = raw['event']
     if raw.get('channel_type') in ('bridge', 'standard'):
         out['channel_type'] = raw['channel_type']
+    # Event channel packing (app/event_slots.py): stored only while on, defaults filled in.
+    if (slot_settings := event_slots.settings_from_filters(raw))['enabled']:
+        out['event_slots'] = slot_settings
     if channel_ids := raw.get('channel_ids'):
         out['channel_ids'] = [int(i) for i in channel_ids if str(i).isdigit() or isinstance(i, int)]
         if max_ch := raw.get('max_channels'):
