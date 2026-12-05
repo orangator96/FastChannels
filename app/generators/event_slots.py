@@ -91,6 +91,31 @@ def _event_times(channel_ids: list[int], now: datetime) -> dict[int, tuple[datet
     return {cid: (slots.naive_utc(s), slots.naive_utc(e)) for cid, s, e in rows if s and e}
 
 
+def _first_titles(channel_ids: list[int], times: dict) -> dict[int, str]:
+    """Each event's first programme title, to spot broadcasts of one game."""
+    if not channel_ids:
+        return {}
+    rows = (db.session.query(Program.channel_id, Program.start_time, Program.title)
+            .filter(Program.channel_id.in_(channel_ids)).all())
+    return {cid: (title or '').strip().casefold() for cid, start, title in rows
+            if cid in times and slots.naive_utc(start) == times[cid][0]}
+
+
+def _small_leagues(channels: dict, times: dict, settings: dict, rows: list) -> set[str]:
+    """Leagues with fewer events than the feed's small-league setting: their
+    events share their sport's channels. A league that already has channels
+    of its own (placements still listed) keeps them, so a quiet day doesn't
+    move it back and forth."""
+    if settings['group_by'] != 'league' or not settings['small_league_events']:
+        return set()
+    counts: dict[str, int] = {}
+    for cid in times:
+        lg = slots.league_group(channels[cid].league, channels[cid].sport)
+        counts[lg] = counts.get(lg, 0) + 1
+    has_own = {r.group_key for r in rows}
+    return {lg for lg, n in counts.items() if n < settings['small_league_events'] and lg not in has_own}
+
+
 def _save(feed_id: int, placed: dict[int, slots.Placement], lanes: dict[int, str], times: dict,
           rows: dict, now: datetime, settings: dict) -> None:
     buffer = timedelta(minutes=settings['buffer_minutes'])
@@ -123,7 +148,16 @@ def build_lineup(feed, now: datetime | None = None) -> Lineup:
     channels = {ch.id: ch for ch in event_list}
     lanes = {cid: 'drm' if cid in drm_ids else 'standard' for cid in channels}
     times = _event_times(list(channels), now)
-    events = [slots.SlotEvent(cid, _group_of(channels[cid], settings['group_by']), *times[cid])
+    titles = _first_titles(list(times), times)
+    small = _small_leagues(channels, times, settings,
+                           EventSlotAssignment.query.filter_by(feed_id=feed.id).all())
+
+    def group(ch):
+        g = _group_of(ch, settings['group_by'])
+        return (ch.sport or slots.FALLBACK_GROUP) if g in small else g
+
+    events = [slots.SlotEvent(cid, group(channels[cid]), *times[cid],
+                              f'{titles[cid]}|{times[cid][0].isoformat()}' if titles.get(cid) else '')
               for cid in channels if cid in times]
 
     for attempt in range(2):

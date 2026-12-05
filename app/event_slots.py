@@ -26,6 +26,9 @@ from datetime import datetime, timedelta, timezone
 GROUP_BY_OPTIONS = ('league', 'sport', 'source')
 DEFAULT_BUFFER_MINUTES = 90
 DEFAULT_RETIRE_DAYS = 3
+# Grouping by league: a league with fewer events than this shares its sport's
+# channels (0: every league gets its own).
+DEFAULT_SMALL_LEAGUE_EVENTS = 3
 FALLBACK_GROUP = 'Events'
 
 # Leagues by whatever name a source gives them, merged into one group with a
@@ -118,6 +121,9 @@ class SlotEvent:
     group: str
     start: datetime
     end: datetime
+    # Events with the same twin key (one game's broadcasts: same title, same
+    # start) go on neighbouring channels when they can. Empty: none.
+    twin: str = ''
 
 
 @dataclass(frozen=True)
@@ -177,6 +183,7 @@ def settings_from_filters(filters: dict | None) -> dict:
         'group_by': group_by,
         'buffer_minutes': _int('buffer_minutes', DEFAULT_BUFFER_MINUTES, 0, 24 * 60),
         'retire_days': _int('retire_days', DEFAULT_RETIRE_DAYS, 0, 60),
+        'small_league_events': _int('small_league_events', DEFAULT_SMALL_LEAGUE_EVENTS, 0, 1000),
         'chnum_start': _int('chnum_start', DEFAULT_CHNUM_START, 1, 999_000),
         'block_size': _int('block_size', DEFAULT_BLOCK_SIZE, 5, 1000),
         'order': raw.get('order') if raw.get('order') in ORDER_OPTIONS else 'alphabetical',
@@ -226,13 +233,40 @@ def schedule(events: list[SlotEvent], previous: dict[int, Placement], *,
         if on_air(ev) or _fits(busy.get(ev.group, {}).get(slot, []), _busy(ev, buffer)):
             take(ev, slot)
 
-    for ev in sorted((ev for ev in events if ev.id not in result), key=order):
-        slots = busy.get(ev.group, {})
-        window = _busy(ev, buffer)
+    def free(ev, slot):
+        return _fits(busy.get(ev.group, {}).get(slot, []), _busy(ev, buffer))
+
+    placed_twins: dict[tuple[str, str], list[int]] = {}
+    for ev in events:
+        if ev.twin and ev.id in result:
+            placed_twins.setdefault((ev.group, ev.twin), []).append(result[ev.id].slot)
+    waiting = sorted((ev for ev in events if ev.id not in result), key=order)
+    for ev in waiting:
+        if ev.id in result:
+            continue
+        twins = [t for t in waiting if ev.twin and t.twin == ev.twin and t.group == ev.group and t.id not in result]
+        near = placed_twins.get((ev.group, ev.twin), [])
+        slot = None
+        if near:
+            # next to a broadcast of the same game already placed: just after it, else just before
+            for cand in [max(near) + k for k in (1, 2, 3)] + [min(near) - k for k in (1, 2, 3)]:
+                if cand >= 1 and free(ev, cand):
+                    slot = cand
+                    break
+        if slot is not None:
+            take(ev, slot)
+            placed_twins[(ev.group, ev.twin)].append(slot)
+            continue
+        # the lowest slot where this event and its waiting twins fit side by
+        # side; they all go in now, before another game can split them
+        group = twins or [ev]
         slot = 1
-        while slot in slots and not _fits(slots[slot], window):
+        while not all(free(t, slot + i) for i, t in enumerate(group)):
             slot += 1
-        take(ev, slot)
+        for i, t in enumerate(group):
+            take(t, slot + i)
+            if t.twin:
+                placed_twins.setdefault((t.group, t.twin), []).append(slot + i)
     return result
 
 

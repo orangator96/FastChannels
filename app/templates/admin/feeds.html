@@ -1205,6 +1205,9 @@
               <option value="source">Source</option>
             </select>
           </label>
+          <label id="f-slots-small-wrap" title="So the lineup isn't full of one-channel leagues. A league that already has channels of its own keeps them. 0: every league gets its own channels">Leagues with fewer than
+            <input type="number" id="f-slots-small" min="0" max="1000" placeholder="3" style="width:4.5em"> events share their sport's channels
+          </label>
           <label title="A channel stays on an event this long after its scheduled end, in case it runs long, before the next event can be scheduled on it">Overtime (minutes)
             <input type="number" id="f-slots-buffer" min="0" max="1440" placeholder="90" style="width:6em">
           </label>
@@ -1647,6 +1650,7 @@ async function openModal(feed = null) {
   document.getElementById('f-slots-group').value = slotCfg.group_by || 'league';
   document.getElementById('f-slots-buffer').value = slotCfg.buffer_minutes ?? 90;
   document.getElementById('f-slots-retire').value = slotCfg.retire_days ?? 3;
+  document.getElementById('f-slots-small').value = slotCfg.small_league_events ?? 3;
   document.getElementById('f-slots-chnum').value = slotCfg.chnum_start ?? 5000;
   document.getElementById('f-slots-block').value = slotCfg.block_size ?? 100;
   _slotsOrder = slotCfg.order === 'custom' ? [...(slotCfg.custom_order || [])] : [];
@@ -2174,6 +2178,7 @@ function buildFilters() {
       group_by: document.getElementById('f-slots-group').value,
       buffer_minutes: num('f-slots-buffer', 90),
       retire_days: num('f-slots-retire', 3),
+      small_league_events: num('f-slots-small', 3),
       chnum_start: num('f-slots-chnum', 5000),
       block_size: num('f-slots-block', 100),
       order: _slotsOrder.length ? 'custom' : 'alphabetical',
@@ -2351,6 +2356,7 @@ function syncSlotsWording() {
   document.querySelectorAll('.slots-unit-plural').forEach(el => { el.textContent = by + 's'; });
   document.querySelectorAll('.slots-example').forEach(el => { el.textContent = example; });
   document.querySelector('#slots-order-add option[value=""]').textContent = `+ Add a ${by} to put first…`;
+  document.getElementById('f-slots-small-wrap').style.display = by === 'league' ? '' : 'none';
   loadSlotsGroups(by);
 }
 
