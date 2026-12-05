@@ -29,49 +29,57 @@ DEFAULT_RETIRE_DAYS = 3
 FALLBACK_GROUP = 'Events'
 
 # Leagues by whatever name a source gives them, merged into one group with a
-# logo: (group name, case-insensitive pattern searched in the source's league,
-# logo URL or None). First match wins, so college comes before the pros whose
-# words it contains. A league not listed, or listed without a logo, gets a
+# logo: (group name, case-insensitive pattern for the source's whole league
+# name, logo URL or None). Names are from ESPN and Amazon's event feeds. A league not listed, or listed without a logo, gets a
 # drawn one (app/slot_logos.py); a league not listed keeps its source's name.
 _ESPN = 'https://a.espncdn.com/i/teamlogos/leagues/500/{}.png'
 _ESPN_SOCCER = 'https://a.espncdn.com/i/leaguelogos/soccer/500/{}.png'
 _NCAA_BADGE = 'https://www.ncaa.com/modules/custom/casablanca_core/img/sportbanners/{}.png'  # as app/scrapers/ncaa.py
 _NFL_SHIELD = 'https://static.www.nfl.com/image/upload/v1554321393/league/nvfr7ogywskqrfaiu38m.svg'  # as app/scrapers/nfl.py
 LEAGUES = (
-    ('NCAAF', r"\bncaaf\b|college football|ncaa (?:fbs |fcs )?football", _NCAA_BADGE.format('football')),
-    ('NCAAM', r"\bncaam\b|men'?s college basketball|ncaa men'?s basketball", _NCAA_BADGE.format('basketball')),
-    ('NCAAW', r"\bncaaw\b|women'?s college basketball|ncaa women'?s basketball", _NCAA_BADGE.format('basketball')),
-    ('NFL', r'\bnfl\b|national football league', _NFL_SHIELD),
-    ('WNBA', r'\bwnba\b', _ESPN.format('wnba')),
-    ('NBA', r'\bnba\b|national basketball association', _ESPN.format('nba')),
-    ('NHL', r'\bnhl\b|national hockey league', _ESPN.format('nhl')),
-    ('MLB', r'\bmlb\b|major league baseball', _ESPN.format('mlb')),
-    ('MLS', r'\bmls\b|major league soccer', _ESPN_SOCCER.format(19)),
-    ('Premier League', r'english premier league|^premier league$|\bepl\b', _ESPN_SOCCER.format(23)),
-    ('Champions League', r'champions league', _ESPN_SOCCER.format(2)),
-    ('La Liga', r'\bla ?liga\b', _ESPN_SOCCER.format(15)),
-    ('Serie A', r'\bserie a\b', _ESPN_SOCCER.format(12)),
-    ('Bundesliga', r'\bbundesliga\b', _ESPN_SOCCER.format(10)),
-    ('Ligue 1', r'\bligue 1\b', _ESPN_SOCCER.format(9)),
-    ('Liga MX', r'\bliga mx\b', _ESPN_SOCCER.format(22)),
-    ('NWSL', r"\bnwsl\b|national women'?s soccer league", None),
-    ('UFL', r'\bufl\b|united football league', None),
-    ('LPGA', r'\blpga\b', None),
-    ('PGA Tour', r'\bpga tour\b', None),
-    ('LIV Golf', r'\bliv golf\b', None),
-    ('UFC', r'\bufc\b|ultimate fighting championship', None),
-    ('PFL', r'\bpfl\b|professional fighters league', None),
-    ('WWE', r'\bwwe\b', None),
-    ('AEW', r'\baew\b|all elite wrestling', None),
-    ('NASCAR', r'\bnascar\b', None),
-    ('F1', r'\bf1\b|formula (?:1|one)', None),
-    ('IndyCar', r'\bindycar\b', None),
-    ('ATP', r'\batp\b', None),
-    ('WTA', r'\bwta\b', None),
-    ('PDC', r'\bpdc\b|professional darts corporation', None),
-    ('PLL', r'\bpll\b|premier lacrosse league', None),
+    ('NCAAF', r"ncaaf|ncaa football|college football|ncaa (?:fbs|fcs) football", _NCAA_BADGE.format('football')),
+    ('NCAAM', r"ncaam|ncaa men'?s basketball|men'?s college basketball", _NCAA_BADGE.format('basketball')),
+    ('NCAAW', r"ncaaw|ncaa women'?s basketball|women'?s college basketball", _NCAA_BADGE.format('basketball')),
+    ('NFL', r'nfl|national football league', _NFL_SHIELD),
+    ('WNBA', r'wnba', _ESPN.format('wnba')),
+    ('NBA', r'nba|national basketball association', _ESPN.format('nba')),
+    ('NHL', r'nhl|national hockey league', _ESPN.format('nhl')),
+    ('MLB', r'mlb|major league baseball', _ESPN.format('mlb')),
+    ('MLS', r'mls|major league soccer', _ESPN_SOCCER.format(19)),
+    ('Premier League', r'(?:english )?premier league|epl', _ESPN_SOCCER.format(23)),
+    ('Champions League', r'(?:uefa )?champions league', _ESPN_SOCCER.format(2)),
+    ('La Liga', r'la ?liga|spanish la ?liga', _ESPN_SOCCER.format(15)),
+    ('Serie A', r'(?:italian )?serie a', _ESPN_SOCCER.format(12)),
+    ('Bundesliga', r'(?:german )?bundesliga', _ESPN_SOCCER.format(10)),
+    ('Ligue 1', r'(?:french )?ligue 1', _ESPN_SOCCER.format(9)),
+    ('Liga MX', r'liga mx', _ESPN_SOCCER.format(22)),
+    ('NWSL', r"nwsl|national women'?s soccer league", None),
+    ('UFL', r'ufl|united football league', None),
+    ('LPGA', r'lpga(?: tour)?', None),
+    ('PGA Tour', r'pga tour', None),
+    ('LIV Golf', r'liv golf(?: league)?', None),
+    ('UFC', r'ufc|ultimate fighting championship', None),
+    ('PFL', r'pfl|professional fighters league', None),
+    ('WWE', r'wwe', None),
+    ('AEW', r'aew|all elite wrestling', None),
+    ('NASCAR', r'nascar(?: cup series)?', None),
+    ('F1', r'f1|formula (?:1|one)', None),
+    ('IndyCar', r'indycar(?: series)?', None),
+    ('ATP', r'atp(?: tour)?', None),
+    ('WTA', r'wta(?: tour)?', None),
+    ('PDC', r'pdc|professional darts corporation', None),
+    ('PLL', r'pll|premier lacrosse league', None),
+    ('PWHL', r"pwhl(?: - professional women'?s hockey league)?|professional women'?s hockey league", None),
+    ('AHL', r'ahl|american hockey league', None),
+    ('ECHL', r'echl(?: hockey)?', None),
+    ('NCAA Hockey', r"ncaah|ncaa (?:men'?s )?hockey", _NCAA_BADGE.format('icehockey')),
+    ("NCAA Women's Hockey", r"cwhoc|ncaa women'?s (?:ice )?hockey", _NCAA_BADGE.format('icehockey')),
+    ("NCAA Women's Gymnastics", r"cwgym|ncaa women'?s gymnastics", _NCAA_BADGE.format('gymnastics')),
+    ("NCAA Men's Soccer", r"ncaam soccer|ncaa men'?s soccer", _NCAA_BADGE.format('soccer')),
+    ("NCAA Women's Soccer", r"ncaaw soccer|ncaa women'?s soccer", _NCAA_BADGE.format('soccer')),
 )
 _LEAGUE_RES = tuple((name, re.compile(pat, re.I), logo) for name, pat, logo in LEAGUES)
+_SPACES = re.compile(r'\s+')
 _LEAGUE_LOGOS = {name: logo for name, _, logo in LEAGUES}
 # Other NCAA leagues ("NCAA Women's Soccer") keep their name and get NCAA's
 # badge for the sport, the badges app/scrapers/ncaa.py uses.
@@ -86,9 +94,10 @@ _NCAA_SPORT_BADGES = {
 def league_group(league: str | None, sport: str | None) -> str:
     """The slot group for an event's league: its name in LEAGUES when it is
     one of them, else the source's own league name, else the sport."""
-    raw = (league or '').strip()
+    raw = _SPACES.sub(' ', (league or '').replace('\u2019', "'")).strip()
     for name, rx, _ in _LEAGUE_RES:
-        if raw and rx.search(raw):
+        # the whole name: "NBA G-League" isn't the NBA, nor "NCAAM Soccer" men's basketball
+        if raw and rx.fullmatch(raw):
             return name
     return raw or sport or FALLBACK_GROUP
 
