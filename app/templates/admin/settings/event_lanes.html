@@ -1,0 +1,56 @@
+      {% if event_lanes.available %}
+      <div class="toggle-row">
+        <div class="toggle-row-text">
+          <div class="toggle-row-label">Event lanes</div>
+          <div class="toggle-row-help">Schedule events into a few channels, “Event Lane 1”, “Event Lane 2” and on, instead of one channel per event. They're in the <a href="/admin/feeds">Event Lanes feed</a>; add it to Channels DVR from there.</div>
+          <details class="settings-disclosure">
+            <summary>How event lanes work</summary>
+            <div class="help">Each event goes on the lowest-numbered lane that is free, and stays there once placed, so a recording set on a lane gets the same event. A lane is added when every lane is busy, and dropped after {{ event_lanes.retire_days }} days with nothing on it. Two broadcasts of one game go on neighbouring lanes. DRM events get lanes of their own, which play through your bridge like the events do. Tuning a lane plays the event on it then, from {{ event_lanes.lead_minutes }} minutes before it starts until the overtime ends. The guide shows the events at their scheduled times; with “Fill the guide before and after events” on, it also shows the overtime and “No event scheduled” between events. Your other feeds keep their event channels; set a feed's Include to No events to leave them out.</div>
+          </details>
+          <div id="event-lanes-options" style="display:{{ 'flex' if event_lanes.enabled else 'none' }};gap:1rem;flex-wrap:wrap;margin-top:0.6rem">
+            <label class="help" style="display:flex;flex-direction:column;gap:0.2rem">First channel number
+              <input type="number" id="event-lanes-chnum" min="1" max="999000" value="{{ event_lanes.chnum_start }}" style="width:7em"
+                     onchange="saveEventLanes({chnum_start: this.value})">
+            </label>
+            <label class="help" style="display:flex;flex-direction:column;gap:0.2rem"
+                   title="How long a lane is kept free after an event's scheduled end, so a game that runs long, or a recording's extra time, doesn't run into the next event on that lane. 0 packs tightest.">Overtime (minutes)
+              <input type="number" id="event-lanes-overtime" min="0" max="360" value="{{ event_lanes.overtime_minutes }}" style="width:6em"
+                     onchange="saveEventLanes({overtime_minutes: this.value})">
+            </label>
+            <div class="help" style="flex-basis:100%">Set overtime to at least the extra time your recordings add in Channels DVR. {% if event_lanes.enabled %}{{ event_lanes.lane_count }} lane{{ '' if event_lanes.lane_count == 1 else 's' }} now.{% endif %}</div>
+          </div>
+        </div>
+        <div class="toggle-row-control">
+          <span class="settings-autosave">Auto-saves</span>
+          <label class="toggle-switch">
+            <input type="checkbox" id="event-lanes-enabled" {% if event_lanes.enabled %}checked{% endif %}
+                   onchange="saveEventLanes({enabled: this.checked})">
+            <span class="toggle-slider"></span>
+          </label>
+          <span class="save-status" id="event-lanes-status"></span>
+        </div>
+      </div>
+      <script>
+      async function saveEventLanes(body) {
+        const status = document.getElementById('event-lanes-status');
+        status.className = 'save-status';
+        status.textContent = 'Saving…';
+        try {
+          const r = await fetch('/api/settings/event-lanes', {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+          });
+          const data = await r.json().catch(() => null);
+          if (!r.ok) throw new Error(data?.error || `HTTP ${r.status}`);
+          document.getElementById('event-lanes-options').style.display = data.enabled ? 'flex' : 'none';
+          document.getElementById('event-lanes-chnum').value = data.chnum_start;
+          document.getElementById('event-lanes-overtime').value = data.overtime_minutes;
+          status.className = 'save-status ok';
+          status.textContent = '✓ Saved';
+          setTimeout(() => { if (status.textContent === '✓ Saved') status.textContent = ''; }, 2500);
+        } catch (e) {
+          status.className = 'save-status error';
+          status.textContent = '✕ ' + e.message;
+        }
+      }
+      </script>
+      {% endif %}

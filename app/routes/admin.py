@@ -716,6 +716,24 @@ def _group_sources(sources, scrapers):
     ]
 
 
+def _event_lanes_settings() -> dict:
+    """Settings page: event lanes' switch and settings (app/event_lanes.py)."""
+    from .. import event_lanes
+    source = Source.query.filter_by(name=event_lanes.SOURCE_NAME).first()
+    feed = Feed.query.filter_by(slug=event_lanes.FEED_SLUG).first()
+    lane_count = (Channel.query.filter_by(source_id=source.id, is_active=True).count()
+                  if source is not None else 0)
+    return {
+        'available': source is not None,
+        'enabled': bool(source and source.is_enabled),
+        'lane_count': lane_count,
+        'feed_enabled': bool(feed and feed.is_enabled),
+        'lead_minutes': event_lanes.LEAD_MINUTES,
+        'retire_days': event_lanes.RETIRE_DAYS,
+        **event_lanes.settings_from_config(source.config if source else None),
+    }
+
+
 @admin_bp.route('/')
 def dashboard():
     sources        = Source.query.order_by(func.lower(Source.display_name)).all()
@@ -724,7 +742,8 @@ def dashboard():
     feeds          = Feed.query.filter_by(is_enabled=True).order_by(Feed.name).all()
     app_settings   = AppSettings.get()
     all_scrapers   = _scraper_registry.get_all_including(s.name for s in sources)
-    sources = [s for s in sources if source_visible(s, all_scrapers.get(s.name))]
+    sources = [s for s in sources if source_visible(s, all_scrapers.get(s.name))
+               and not getattr(all_scrapers.get(s.name), 'internal', False)]
     under_development = {
         name: getattr(cls, 'under_development', False)
         for name, cls in all_scrapers.items()
@@ -906,7 +925,9 @@ def sources():
             return 'configured' if is_source_config_complete(source.name, cls, source.config or {}) else 'required'
         return 'configured' if has_meaningful_source_config(cls, source.config or {}) else 'optional'
 
-    sources_list = Source.query.order_by(func.lower(Source.display_name)).all()
+    # Internal sources (Event Lanes) are set up elsewhere, not listed here.
+    sources_list = [s for s in Source.query.order_by(func.lower(Source.display_name)).all()
+                    if not getattr(all_scrapers.get(s.name), 'internal', False)]
     visible_sources = [s for s in sources_list if source_visible(s, all_scrapers.get(s.name))]
     hidden_source_count = len(sources_list) - len(visible_sources)
     sources_list = visible_sources
@@ -2210,6 +2231,7 @@ def settings():
                            image_proxy_enabled=app_settings.image_proxy_enabled if app_settings.image_proxy_enabled is not None else True,
                            epg_program_posters=app_settings.epg_program_posters if app_settings.epg_program_posters is not None else True,
                            event_guide_filler=app_settings.event_guide_filler if app_settings.event_guide_filler is not None else True,
+                           event_lanes=_event_lanes_settings(),
                            m3u_rewrite_timestamps=bool(app_settings.m3u_rewrite_timestamps),
                            debug_logging_enabled=bool(app_settings.debug_logging_enabled),
                            admin_login_enabled=bool((app_settings.admin_password_hash or '').strip()),

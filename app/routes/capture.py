@@ -40,6 +40,13 @@ logger = logging.getLogger(__name__)
 
 capture_bp = Blueprint('capture', __name__)
 
+
+@capture_bp.url_value_preprocessor
+def _event_lane(endpoint, values):
+    """/play/capture/<lane id> captures the event on the lane now."""
+    from .play import swap_event_lane
+    swap_event_lane(values)
+
 _SESSION_RE = re.compile(r'^[0-9a-f]{16}$')
 _SEGMENT_RE = re.compile(r'^seg_\d{6}\.ts$')
 _TUNE_WAIT_SECONDS = 50

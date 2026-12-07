@@ -409,6 +409,21 @@ def ensure_runtime_schema(*, fresh_install: bool | None = None) -> None:
             ))
             tables.add("source_cache")
 
+        # event_lane_placements: which lane each event channel is on
+        # (app/event_lanes.py). create_all() only runs on a fresh install.
+        if "event_lane_placements" not in tables:
+            conn.execute(text(
+                "CREATE TABLE IF NOT EXISTS event_lane_placements ("
+                " channel_id INTEGER NOT NULL PRIMARY KEY,"
+                " lane INTEGER NOT NULL,"
+                " kind VARCHAR(64) NOT NULL DEFAULT '',"
+                " title VARCHAR(512),"
+                " start_time DATETIME NOT NULL,"
+                " end_time DATETIME NOT NULL"
+                ")"
+            ))
+            tables.add("event_lane_placements")
+
 
         # tve_accounts: global TV Everywhere credential store. Sources consume
         # these accounts at resolve time, but credentials are configured once

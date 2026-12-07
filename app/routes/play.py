@@ -100,6 +100,40 @@ def _folded_source_urls(endpoint, values):
         target = legacy_play_target(values['source_name'], values['channel_id'])
         if target:
             values['source_name'], values['channel_id'] = target
+    swap_event_lane(values)
+
+
+def swap_event_lane(values) -> None:
+    """An event lane (app/event_lanes.py) plays the event on it now: swap the
+    lane for that event channel before the route runs, so every play path
+    (direct, the bridges, /watch, preview) plays the event as it would on its
+    own. Between events there is nothing to play."""
+    if not values or 'channel_id' not in values:
+        return
+    from ..event_lanes import SOURCE_NAME
+    if 'source_name' in values:
+        if values['source_name'] != SOURCE_NAME:
+            return
+        lane = (Channel.query.join(Source)
+                .filter(Source.name == SOURCE_NAME, Channel.source_channel_id == str(values['channel_id']))
+                .first())
+    elif isinstance(values['channel_id'], int):
+        lane = Channel.query.get(values['channel_id'])
+        if lane is None or lane.source is None or lane.source.name != SOURCE_NAME:
+            return
+    else:
+        return
+    from ..scrapers.event_lanes import lane_event_channel
+    event = lane_event_channel(lane) if lane is not None else None
+    if event is None:
+        abort(Response('Nothing is on this event lane right now.\n', status=404,
+                       mimetype='text/plain', headers={'Cache-Control': 'no-store'}))
+    logger.info('[event-lanes] request_id=%s %s -> %s/%s (%s)', getattr(g, 'request_id', '-'),
+                lane.name, event.source.name, event.source_channel_id, event.name)
+    if 'source_name' in values:
+        values['source_name'], values['channel_id'] = event.source.name, event.source_channel_id
+    else:
+        values['channel_id'] = event.id
 
 _BROWSER_UA = (
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '

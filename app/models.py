@@ -96,6 +96,27 @@ class Source(db.Model):
         }
 
 
+class EventLanePlacement(db.Model):
+    """Which lane an event channel is on (app/event_lanes.py).
+
+    One row per event channel. A row outlives its event for
+    event_lanes.RETIRE_DAYS, which keeps the lane listed until then. No
+    foreign key: event channels are deleted after they end, and the row is
+    still wanted then; title is kept for the guide's overtime block.
+    """
+    __tablename__ = 'event_lane_placements'
+
+    channel_id = db.Column(db.Integer, primary_key=True, autoincrement=False)
+    lane       = db.Column(db.Integer, nullable=False)
+    kind       = db.Column(db.String(64), nullable=False, default='')  # '' or the DRM source's name
+    title      = db.Column(db.String(512))
+    start_time = db.Column(db.DateTime, nullable=False)   # naive UTC, like programs
+    end_time   = db.Column(db.DateTime, nullable=False)
+
+    def __repr__(self):
+        return f'<EventLanePlacement ch={self.channel_id} lane={self.lane}>'
+
+
 class SourceCache(db.Model):
     """
     Key/value store for a Source's large, regenerable runtime caches

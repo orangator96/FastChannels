@@ -307,6 +307,53 @@ def set_lite_mode():
     return jsonify({'lite_mode': row.lite_mode})
 
 
+@settings_bp.route('/settings/event-lanes', methods=['POST'])
+def set_event_lanes():
+    """Event lanes (app/event_lanes.py): on/off, starting channel, overtime.
+    On turns on the Event Lanes source and feed and builds the lanes now; off
+    turns both off. The settings live in the source's config."""
+    from .. import event_lanes
+    from ..models import Feed, Source
+    from .tasks import trigger_scrape, trigger_source_disable
+
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Expected a JSON object.'}), 400
+    source = Source.query.filter_by(name=event_lanes.SOURCE_NAME).first()
+    if source is None:
+        return jsonify({'error': 'The Event Lanes source is missing; restart FastChannels.'}), 409
+    config = dict(source.config or {})
+    for key in ('chnum_start', 'overtime_minutes'):
+        if key in data:
+            try:
+                config[key] = int(data[key])
+            except (TypeError, ValueError):
+                return jsonify({'error': f'{key} must be a whole number.'}), 400
+    config.update(event_lanes.settings_from_config(config))
+    source.config = config
+    feed = Feed.query.filter_by(slug=event_lanes.FEED_SLUG).first()
+    enable = data.get('enabled')
+    if enable is True:
+        source.is_enabled = True
+        source.new_channel_policy = 'enabled'   # lanes never wait for review
+        if feed is None:
+            feed = Feed(slug=event_lanes.FEED_SLUG, name=event_lanes.FEED_NAME,
+                        description='Events scheduled into a few lanes; set up under Settings → Feeds & Guide.',
+                        filters={'sources': [event_lanes.SOURCE_NAME]}, guide_mode='mixed')
+            db.session.add(feed)
+        feed.is_enabled = True
+    elif enable is False and feed is not None:
+        feed.is_enabled = False
+    db.session.commit()
+    if enable is False and source.is_enabled:
+        trigger_source_disable(source.id)
+    elif source.is_enabled and (enable is True or 'chnum_start' in data or 'overtime_minutes' in data):
+        trigger_scrape(source.name, force_full=True)
+    return jsonify({'enabled': bool(source.is_enabled) if enable is not False else False,
+                    **event_lanes.settings_from_config(config),
+                    'feed_slug': event_lanes.FEED_SLUG})
+
+
 @settings_bp.route('/settings', methods=['GET', 'POST'])
 def app_settings():
     row = AppSettings.get()

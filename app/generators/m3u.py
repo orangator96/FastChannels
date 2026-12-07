@@ -13,7 +13,7 @@ from ..channel_tags import (event_filter_clause, event_sport_clause, event_chann
 from ..url import proxy_logo_url
 from ..scrapers import registry as _scraper_registry
 from ..drm_bridge import DRM_BRIDGE_TRUSTED_SOURCES
-from .. import folded_sources
+from .. import event_lanes, folded_sources
 
 log = logging.getLogger(__name__)
 
@@ -370,6 +370,10 @@ def _build_channel_query(filters: dict, *, activity: str = 'active'):
         Channel.stream_url != None,
     )
     query = _apply_event_filter(query, filters)
+    # Event lanes only go in a feed that names their source (the Event Lanes
+    # feed); everywhere else they would repeat the events already listed.
+    if event_lanes.SOURCE_NAME not in (filters.get('source') or ()):
+        query = query.filter(Source.name != event_lanes.SOURCE_NAME)
     if channel_ids := filters.get('channel_ids'):
         query = query.filter(Channel.id.in_(channel_ids))
     else:
@@ -413,6 +417,10 @@ def _build_channel_stub_query(filters: dict):
         Channel.stream_url != None,
     )
     query = _apply_event_filter(query, filters)
+    # Event lanes only go in a feed that names their source (the Event Lanes
+    # feed); everywhere else they would repeat the events already listed.
+    if event_lanes.SOURCE_NAME not in (filters.get('source') or ()):
+        query = query.filter(Source.name != event_lanes.SOURCE_NAME)
     if channel_ids := filters.get('channel_ids'):
         query = query.filter(Channel.id.in_(channel_ids))
     else:
@@ -1196,7 +1204,7 @@ def generate_fc_player_m3u(filters: dict = None, base_url: str = None,
     channels = []
     _seen = set()
     for ch in _build_channel_query(_drm_bridge_query_filters(filters), activity='drm_bridge').all():
-        if ch.id in _seen or (ch.source.name if ch.source else None) not in DRM_BRIDGE_TRUSTED_SOURCES:
+        if ch.id in _seen or _route_source_name(ch) not in DRM_BRIDGE_TRUSTED_SOURCES:
             continue
         if gracenote and not _parse_gracenote_id(ch):
             continue
@@ -1271,7 +1279,7 @@ def _fc_player_bridge_channels(filters: dict) -> list:
     playlist — see _apply_guide_partition)."""
     channels, seen = [], set()
     for ch in _build_channel_query(_drm_bridge_query_filters(filters), activity='drm_bridge').all():
-        if ch.id in seen or (ch.source.name if ch.source else None) not in DRM_BRIDGE_TRUSTED_SOURCES:
+        if ch.id in seen or _route_source_name(ch) not in DRM_BRIDGE_TRUSTED_SOURCES:
             continue
         if _has_gracenote_claim(ch) and not _parse_gracenote_id(ch):
             continue
@@ -1291,7 +1299,7 @@ def _capture_bridge_channels(filters: dict) -> list:
     for ch in _build_channel_query(_drm_bridge_query_filters(filters), activity='drm_bridge').all():
         if ch.id in seen or not _prismcast_capturable(ch) or ch.id in restricted:
             continue
-        if ch.source and ch.source.name in capture.INCOMPATIBLE_SOURCES:
+        if _route_source_name(ch) in capture.INCOMPATIBLE_SOURCES:
             continue
         if _has_gracenote_claim(ch) and not _parse_gracenote_id(ch):
             continue
@@ -1731,6 +1739,16 @@ def _all_channels_drm_source_names() -> list[str]:
     ]
 
 
+def _route_source_name(ch) -> str | None:
+    """The source whose bridge rules apply to a channel: its own, or for an
+    event lane of DRM events, those events' source (app/event_lanes.py)."""
+    name = ch.source.name if ch.source else None
+    if name == event_lanes.SOURCE_NAME:
+        parsed = event_lanes.parse_lane_id(ch.source_channel_id)
+        return (parsed[1] or name) if parsed else name
+    return name
+
+
 def _prismcast_capturable(ch) -> bool:
     """True if PrismCast's headless Chrome can render+capture this channel's
     /watch page.
@@ -1746,7 +1764,7 @@ def _prismcast_capturable(ch) -> bool:
     drm = bool(getattr(ch, 'requires_drm_bridge', False)) \
         or (getattr(ch, 'disable_reason', None) or '').startswith('DRM')
     if drm or stype == 'dash':
-        return _source_is_drm_capable(ch.source.name if ch.source else None)
+        return _source_is_drm_capable(_route_source_name(ch))
     if ch.source and ch.source.name in _PRISMCAST_INCAPABLE_SOURCES:
         return False
     return True
@@ -1850,7 +1868,7 @@ def generate_prismcast_m3u(filters: dict = None, base_url: str = None, *,
     for ch in _build_channel_query(_drm_bridge_query_filters(filters), activity='drm_bridge').all():
         if ch.id in _seen or not _prismcast_capturable(ch):
             continue
-        if exclude_sources and ch.source and ch.source.name in exclude_sources:
+        if exclude_sources and _route_source_name(ch) in exclude_sources:
             continue
         if exclude_channel_ids and ch.id in exclude_channel_ids:
             continue

@@ -52,9 +52,13 @@ def list_sources():
     # never reads config, but config is effectively a cache blob (Roku's is ~1.2MB).
     # Loading it on every poll re-parses ~1.2MB of JSON for nothing and feeds
     # allocator fragmentation on the long-lived workers.
+    from ..scrapers import registry
+    scrapers = registry.get_all()
     return jsonify([
         s.to_dict()
         for s in Source.query.options(defer(Source.config)).order_by(func.lower(Source.display_name)).all()
+        # Internal sources (Event Lanes) are set up elsewhere, not listed with the rest.
+        if not getattr(scrapers.get(s.name), 'internal', False)
     ])
 
 

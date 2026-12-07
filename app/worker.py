@@ -3007,10 +3007,10 @@ def _sync_intrinsic_drm_bridge(source) -> None:
     A source without license handling can't have bridge channels, so any flag
     left from before it dropped DRM (Warner TVE, 2026-10) is cleared."""
     scraper_cls = registry.get(source.name)
-    if not scraper_cls:
+    if not scraper_cls or getattr(scraper_cls, 'manages_drm_bridge', False):
         return
     if not getattr(scraper_cls, 'license_url', None):
-        cleared = source.channels.filter(Channel.requires_drm_bridge.is_(True)).update(
+        cleared =source.channels.filter(Channel.requires_drm_bridge.is_(True)).update(
             {Channel.requires_drm_bridge: False}, synchronize_session='fetch')
         if cleared:
             logger.info('[%s] requires_drm_bridge cleared on %d channel(s): source has no DRM',
@@ -3960,7 +3960,7 @@ def seed_sources():
         if untested:
             logger.warning('DRM sources not on DRM_BRIDGE_TRUSTED_SOURCES (PrismCast only until tested with '
                            'FastChannels Player): %s', ', '.join(untested))
-        default_disabled_sources = {'amazon_prime_free', 'amazon_sports', 'aenetworks_tve', 'fox_tve', 'discovery_tve', 'amcn_tve', 'fox_one', 'nbc_tve', 'warner_tve', 'cspan', 'sling', 'localnow', 'pluto', 'frndlytv', 'fubo', 'hdhomerun', 'freecast', 'vidaa', 'philo', 'directv', 'pbs', 'tubi', 'spectrum', 'espn', 'nfl', 'cbs_sports', 'free_networks', 'versant_tve', 'zeam', 'vix', 'univision_tve', 'disney_tve', 'tennis_tve', 'dazn_tve', 'cspan_tve', 'sundance_tve', 'cnn_tve', 'nesn_tve', 'monumental_tve', 'altitude_tve', 'myoutdoortv_tve', 'sportsnet_pittsburgh_tve', 'paramount', 'reelz_tve', 'b1g_plus', 'nsn', 'gray_local', 'ncaa', 'newsmax_tve', 'mlb', 'hbomax', 'hulu_live', 'youtubetv', 'bein_connect', 'peacock'}
+        default_disabled_sources = {'amazon_prime_free', 'amazon_sports', 'aenetworks_tve', 'fox_tve', 'discovery_tve', 'amcn_tve', 'fox_one', 'nbc_tve', 'warner_tve', 'cspan', 'sling', 'localnow', 'pluto', 'frndlytv', 'fubo', 'hdhomerun', 'freecast', 'vidaa', 'philo', 'directv', 'pbs', 'tubi', 'spectrum', 'espn', 'nfl', 'cbs_sports', 'free_networks', 'versant_tve', 'zeam', 'vix', 'univision_tve', 'disney_tve', 'tennis_tve', 'dazn_tve', 'cspan_tve', 'sundance_tve', 'cnn_tve', 'nesn_tve', 'monumental_tve', 'altitude_tve', 'myoutdoortv_tve', 'sportsnet_pittsburgh_tve', 'paramount', 'reelz_tve', 'b1g_plus', 'nsn', 'gray_local', 'ncaa', 'newsmax_tve', 'mlb', 'hbomax', 'hulu_live', 'youtubetv', 'bein_connect', 'peacock', 'event_lanes'}
         no_release = sorted({cls.source_name for cls in scrapers.values() if not getattr(cls, 'added_in', None)})
         if no_release:
             logger.warning('Sources without added_in (set it to the release they ship in): %s', ', '.join(no_release))
