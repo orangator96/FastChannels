@@ -456,6 +456,11 @@ def update_feed(feed_id):
     if err:
         return err
     _invalidate_and_refresh_xml()
+    # Event lanes are numbered from their feed's start: renumber them now, not at the next scrape
+    from ..event_lanes import FEED_SLUG as _LANES_FEED, SOURCE_NAME as _LANES_SOURCE
+    if feed.slug == _LANES_FEED and 'chnum_start' in data:
+        from .tasks import trigger_scrape
+        trigger_scrape(_LANES_SOURCE, force_full=True)
     return jsonify(feed.to_dict(public_base_url()))
 
 

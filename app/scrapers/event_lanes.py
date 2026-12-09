@@ -48,6 +48,7 @@ class EventLanesScraper(BaseScraper):
 
     def fetch_channels(self) -> list[ChannelData]:
         settings = lanes_mod.settings_from_config(self.config)
+        start = lanes_mod.first_lane_number(settings)
         now = datetime.utcnow()
         lanes = self._place(settings, now)
         self._sync_drm(lanes)
@@ -56,7 +57,7 @@ class EventLanesScraper(BaseScraper):
                 source_channel_id=lanes_mod.lane_id(n, kind),
                 name=lanes_mod.lane_name(n),
                 stream_url=_STREAM_URL,
-                provider_number=str(settings['chnum_start'] + n - 1),
+                provider_number=str(start + n - 1),   # Event Lane 3 is always the third number
                 description='Plays whichever event is scheduled on it.',
             )
             for n, kind in sorted(lanes.items())

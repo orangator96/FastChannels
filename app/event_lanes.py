@@ -50,6 +50,14 @@ def lane_name(number: int) -> str:
     return f'Event Lane {number}'
 
 
+def first_lane_number(settings: dict) -> int:
+    """Lane 1's channel number: the Event Lanes feed's start, set on the Feeds page like any feed's. Before the
+    feed has one, the number the lanes setting used to hold, or the default."""
+    from .models import Feed
+    feed = Feed.query.filter_by(slug=FEED_SLUG).first()
+    return int(feed.chnum_start) if feed is not None and feed.chnum_start else settings['chnum_start']
+
+
 def settings_from_config(config: dict | None) -> dict:
     """The lanes' settings (kept in the event_lanes Source.config), with
     defaults filled in and values clamped."""

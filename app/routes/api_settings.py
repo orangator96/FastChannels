@@ -323,7 +323,7 @@ def set_event_lanes():
     if source is None:
         return jsonify({'error': 'The Event Lanes source is missing; restart FastChannels.'}), 409
     config = dict(source.config or {})
-    for key in ('chnum_start', 'overtime_minutes'):
+    for key in ('overtime_minutes',):   # lane numbers start at the feed's start (Feeds page)
         if key in data:
             try:
                 config[key] = int(data[key])
@@ -339,7 +339,8 @@ def set_event_lanes():
         if feed is None:
             feed = Feed(slug=event_lanes.FEED_SLUG, name=event_lanes.FEED_NAME,
                         description='Events scheduled into a few lanes; set up under Settings → Feeds & Guide.',
-                        filters={'sources': [event_lanes.SOURCE_NAME]}, guide_mode='mixed')
+                        filters={'sources': [event_lanes.SOURCE_NAME]}, guide_mode='mixed',
+                        chnum_start=event_lanes.settings_from_config(config)['chnum_start'])
             db.session.add(feed)
         feed.is_enabled = True
     elif enable is False and feed is not None:
@@ -347,7 +348,7 @@ def set_event_lanes():
     db.session.commit()
     if enable is False and source.is_enabled:
         trigger_source_disable(source.id)
-    elif source.is_enabled and (enable is True or 'chnum_start' in data or 'overtime_minutes' in data):
+    elif source.is_enabled and (enable is True or 'overtime_minutes' in data):
         trigger_scrape(source.name, force_full=True)
     return jsonify({'enabled': bool(source.is_enabled) if enable is not False else False,
                     **event_lanes.settings_from_config(config),
