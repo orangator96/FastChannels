@@ -66,7 +66,8 @@ def build_whats_new(scrapers, *, lite: bool) -> dict | None:
     for source in (Source.query.filter(Source.created_at > seen)
                    .order_by(Source.display_name).all()):
         cls = scrapers.get(source.name)
-        if cls is None or getattr(cls, 'under_development', False):
+        # Internal sources (Event Lanes) are switched on in Settings, not set up as a source
+        if cls is None or getattr(cls, 'under_development', False) or getattr(cls, 'internal', False):
             continue
         advanced = bool(cls.is_advanced())
         new_source_ids.add(source.id)
@@ -91,6 +92,10 @@ def build_whats_new(scrapers, *, lite: bool) -> dict | None:
             .filter(Source.is_enabled.is_(True), ~event_channel_clause()))
     if new_source_ids:
         base = base.filter(~Source.id.in_(new_source_ids))
+    # Lanes come and go on their own, like event channels: not lineup news
+    internal = [name for name, cls in scrapers.items() if getattr(cls, 'internal', False)]
+    if internal:
+        base = base.filter(~Source.name.in_(internal))
 
     def _by_source(*criteria):
         rows = (base.filter(*criteria).group_by(Source.display_name)
